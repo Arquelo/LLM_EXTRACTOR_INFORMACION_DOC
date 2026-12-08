@@ -17,12 +17,15 @@ from pathlib import Path
 import uvicorn
 from fastapi import FastAPI, File, Form, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from starlette.requests import Request
 
 from extract import nombre_seguro, procesar_con_reporte, procesar_muestras
 from extraction.report import cargar_reporte
 from extractors import EXTRACTORES
 from llm.ollama_client import verificar_ollama
 from settings.config import (
+    API_KEY,
     CORS_ORIGINS,
     EXTRACTOR,
     MAX_UPLOAD_BYTES,
@@ -42,6 +45,29 @@ app = FastAPI(
     version="0.3.0",
 )
 
+_RUTAS_PUBLICAS = frozenset({"/", "/health", "/docs", "/redoc", "/openapi.json"})
+
+
+@app.middleware("http")
+async def exigir_api_key(request: Request, call_next):
+    """Exige API_KEY en las rutas de datos cuando la variable está definida.
+
+    /health queda libre para el healthcheck de Railway. En local, sin
+    API_KEY, el comportamiento no cambia.
+    """
+    if not API_KEY or request.url.path in _RUTAS_PUBLICAS:
+        return await call_next(request)
+
+    token = request.headers.get("x-api-key", "").strip()
+    autorizacion = request.headers.get("authorization", "")
+    if autorizacion.lower().startswith("bearer "):
+        token = autorizacion[7:].strip()
+    if token != API_KEY:
+        return JSONResponse(status_code=401, content={"detail": "API key inválida."})
+    return await call_next(request)
+
+
+# Se registra después para quedar por fuera y añadir CORS también a los 401.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=CORS_ORIGINS,
@@ -49,6 +75,19 @@ app.add_middleware(
     allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
     allow_headers=["*"],
 )
+
+
+@app.get("/")
+def raiz() -> dict:
+    """Índice de la API para quien abra la URL del servicio."""
+    return {
+        "servicio": "LLM Extractor",
+        "health": "/health",
+        "docs": "/docs",
+        "extract": "POST /api/extract",
+        "extractores": "GET /api/extractors",
+        "autenticacion": "X-API-Key" if API_KEY else None,
+    }
 
 
 @app.get("/health")

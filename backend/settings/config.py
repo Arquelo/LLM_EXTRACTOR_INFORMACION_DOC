@@ -43,9 +43,20 @@ OLLAMA_RETRY_BACKOFF = _float("OLLAMA_RETRY_BACKOFF", "1.5")
 # Extractor por defecto cuando la petición no envía uno explícito.
 EXTRACTOR = os.getenv("EXTRACTOR", "constancia_situacion_fiscal")
 
+# Hilos de inferencia en CPU. 0 = lo decide Ollama.
+# En Railway hay que limitarlos a los vCPU del contenedor; si no, la
+# inferencia se ahoga y las peticiones agotan el timeout.
+OLLAMA_NUM_THREAD = _int("OLLAMA_NUM_THREAD", "0")
+
 # --- Servidor HTTP ---
-SERVER_HOST = os.getenv("SERVER_HOST", "127.0.0.1")
-SERVER_PORT = _int("SERVER_PORT", "8000")
+# 0.0.0.0 para que el proxy de Railway (y Docker) alcance el proceso.
+# PORT lo inyecta Railway; SERVER_PORT queda para el arranque local.
+SERVER_HOST = os.getenv("SERVER_HOST", "0.0.0.0")
+SERVER_PORT = _int("PORT", os.getenv("SERVER_PORT", "8000"))
+
+# Si está definida, todas las rutas salvo salud y docs exigen esta clave
+# (cabecera X-API-Key o Authorization: Bearer). Vacía = sin autenticación.
+API_KEY = os.getenv("API_KEY", "").strip()
 CORS_ORIGINS = _lista(
     "CORS_ORIGINS",
     "http://127.0.0.1:5173,http://localhost:5173",

@@ -21,6 +21,7 @@ from settings.config import (
     OLLAMA_BASE_URL,
     OLLAMA_CONNECT_TIMEOUT,
     OLLAMA_MODEL,
+    OLLAMA_NUM_THREAD,
     OLLAMA_RETRIES,
     OLLAMA_RETRY_BACKOFF,
     OLLAMA_TIMEOUT,
@@ -155,6 +156,10 @@ def consultar_ollama(
         OLLAMA_RETRY_BACKOFF if retry_backoff is None else retry_backoff
     )
 
+    options: dict[str, Any] = {"temperature": 0}
+    if OLLAMA_NUM_THREAD > 0:
+        options["num_thread"] = OLLAMA_NUM_THREAD
+
     payload = {
         "model": modelo,
         "messages": [
@@ -166,7 +171,7 @@ def consultar_ollama(
         ],
         "stream": False,
         "format": esquema,
-        "options": {"temperature": 0},
+        "options": options,
     }
 
     http_timeout = httpx.Timeout(

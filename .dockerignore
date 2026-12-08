@@ -1,0 +1,13 @@
+.git
+.venv
+venv
+**/__pycache__
+**/.pytest_cache
+**/.env
+frontend/node_modules
+frontend/dist
+backend/output
+backend/uploads
+backend/docs/*.pdf
+resultados_pruebas
+*.md

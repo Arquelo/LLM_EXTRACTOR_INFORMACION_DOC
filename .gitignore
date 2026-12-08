@@ -11,7 +11,7 @@ pytest-cache-files-*/
 
 # Datos locales / generados
 output/
-llm/
+/llm/
 backend/output/
 backend/uploads/
 backend/docs/*.pdf
