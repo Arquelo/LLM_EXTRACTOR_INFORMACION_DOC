@@ -9,6 +9,7 @@ Arranque (desde la carpeta backend/):
 
 from __future__ import annotations
 
+import asyncio
 import json
 import shutil
 import uuid
@@ -23,7 +24,7 @@ from starlette.requests import Request
 from extract import nombre_seguro, procesar_con_reporte, procesar_muestras
 from extraction.report import cargar_reporte
 from extractors import EXTRACTORES
-from llm.ollama_client import verificar_ollama
+from llm.ollama_client import diagnostico_inferencia, verificar_ollama
 from settings.config import (
     API_KEY,
     CORS_ORIGINS,
@@ -101,6 +102,7 @@ def health() -> dict:
         "modelo": OLLAMA_MODEL,
         "extractor": EXTRACTOR,
         "ollama": ollama,
+        "inferencia": diagnostico_inferencia(),
     }
 
 
@@ -170,7 +172,11 @@ async def ejecutar_extraccion(
             )
 
         try:
-            resultados, reporte = procesar_con_reporte(extractor, rutas)
+            # La llamada a Ollama es bloqueante. Fuera del event loop,
+            # /health sigue respondiendo mientras el modelo genera.
+            resultados, reporte = await asyncio.to_thread(
+                procesar_con_reporte, extractor, rutas
+            )
         except FileNotFoundError as exc:
             raise HTTPException(status_code=404, detail=str(exc)) from exc
         except ValueError as exc:
@@ -299,6 +305,7 @@ def main() -> None:
     print(f"Servicio en http://{SERVER_HOST}:{SERVER_PORT}")
     print(f"Docs OpenAPI: http://127.0.0.1:{SERVER_PORT}/docs")
     print(f"CORS origins: {', '.join(CORS_ORIGINS)}")
+    print(f"Inferencia: {diagnostico_inferencia()}")
     uvicorn.run(
         "server:app",
         host=SERVER_HOST,

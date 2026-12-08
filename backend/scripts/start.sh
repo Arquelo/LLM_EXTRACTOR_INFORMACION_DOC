@@ -22,19 +22,31 @@ export OLLAMA_NO_CLOUD="${OLLAMA_NO_CLOUD:-1}"
 mkdir -p "$OLLAMA_MODELS"
 
 # llama.cpp toma los núcleos del host, no la cuota del contenedor.
-# Sin este tope, en Railway el modelo baja a ~1 token/s.
-if [ -z "${OLLAMA_NUM_THREAD:-}" ] && [ -r /sys/fs/cgroup/cpu.max ]; then
-  quota=$(awk '{print $1}' /sys/fs/cgroup/cpu.max)
-  period=$(awk '{print $2}' /sys/fs/cgroup/cpu.max)
-  if [ "$quota" != "max" ] && [ -n "${period}" ] && [ "$period" -gt 0 ]; then
-    threads=$(( (quota + period - 1) / period ))
-    if [ "$threads" -lt 1 ]; then
-      threads=1
-    fi
-    export OLLAMA_NUM_THREAD="$threads"
-    echo "Ollama: hilos limitados a ${threads}"
-  fi
+# En Railway cpu.max suele decir "max" y nproc muestra los núcleos del
+# nodo (decenas). Sin tope, el modelo baja a ~1 token/s y /api/chat
+# agota los 300 s de lectura.
+cpu_max="ausente"
+visibles=$(nproc 2>/dev/null || echo 1)
+if [ -r /sys/fs/cgroup/cpu.max ]; then
+  cpu_max=$(tr -s ' \n' ' ' < /sys/fs/cgroup/cpu.max | sed 's/ *$//')
 fi
+if [ -z "${OLLAMA_NUM_THREAD:-}" ] || [ "${OLLAMA_NUM_THREAD}" = "0" ]; then
+  quota=$(printf '%s' "$cpu_max" | awk '{print $1}')
+  period=$(printf '%s' "$cpu_max" | awk '{print $2}')
+  threads=""
+  if [ -n "$quota" ] && [ "$quota" != "max" ] && [ "$quota" != "ausente" ] && [ -n "${period}" ] && [ "$period" -gt 0 ]; then
+    threads=$(( (quota + period - 1) / period ))
+  elif [ "$visibles" -gt 4 ]; then
+    threads=4
+  else
+    threads=$visibles
+  fi
+  if [ "$threads" -lt 1 ]; then
+    threads=1
+  fi
+  export OLLAMA_NUM_THREAD="$threads"
+fi
+echo "Ollama: nproc=${visibles} cpu.max=${cpu_max} num_thread=${OLLAMA_NUM_THREAD}"
 
 echo "Arrancando Ollama en ${OLLAMA_HOST} (modelos en ${OLLAMA_MODELS})"
 ollama serve &

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import time
 from typing import Any
 
@@ -30,6 +31,44 @@ from settings.config import (
 logger = logging.getLogger(__name__)
 
 _DETALLE_MAX = 500
+_CPU_MAX = "/sys/fs/cgroup/cpu.max"
+# Por encima de esto, usar un hilo por núcleo visible ahoga al contenedor.
+_HILOS_TOPE_SIN_CUOTA = 4
+
+
+def hilos_para_ollama() -> int:
+    """Hilos que debe usar llama.cpp en esta petición.
+
+    `OLLAMA_NUM_THREAD` manda si está definido. En Railway, si no hay tope,
+    el runtime ve los núcleos del host (no la cuota del contenedor) y la
+    inferencia cae a ~1 token/s hasta agotar el timeout.
+    """
+    if OLLAMA_NUM_THREAD > 0:
+        return OLLAMA_NUM_THREAD
+    if not os.getenv("RAILWAY_ENVIRONMENT", "").strip():
+        return 0
+    visibles = os.cpu_count() or 1
+    if visibles > _HILOS_TOPE_SIN_CUOTA:
+        return _HILOS_TOPE_SIN_CUOTA
+    return max(1, visibles)
+
+
+def diagnostico_inferencia() -> dict[str, Any]:
+    """Datos para ver por qué una extracción puede agotar el timeout."""
+    cuota: str | None = None
+    try:
+        if os.path.isfile(_CPU_MAX):
+            cuota = open(_CPU_MAX, encoding="utf-8").read().strip() or None
+    except OSError:
+        cuota = None
+    hilos = hilos_para_ollama()
+    return {
+        "cpu_visibles": os.cpu_count(),
+        "cgroup_cpu_max": cuota,
+        "ollama_num_thread_env": OLLAMA_NUM_THREAD,
+        "num_thread_enviado": hilos or None,
+        "railway": bool(os.getenv("RAILWAY_ENVIRONMENT", "").strip()),
+    }
 
 _HTTP_RETRIABLE = frozenset({408, 425, 429, 500, 502, 503, 504})
 
@@ -156,9 +195,18 @@ def consultar_ollama(
         OLLAMA_RETRY_BACKOFF if retry_backoff is None else retry_backoff
     )
 
+    hilos = hilos_para_ollama()
     options: dict[str, Any] = {"temperature": 0}
-    if OLLAMA_NUM_THREAD > 0:
-        options["num_thread"] = OLLAMA_NUM_THREAD
+    if hilos > 0:
+        options["num_thread"] = hilos
+    logger.info(
+        "Ollama chat modelo=%s num_thread=%s cpu_visibles=%s prompt_chars=%s doc_chars=%s",
+        modelo,
+        hilos or "auto",
+        os.cpu_count(),
+        len(prompt),
+        len(texto),
+    )
 
     payload = {
         "model": modelo,
@@ -201,9 +249,15 @@ def consultar_ollama(
                 raise
             _esperar_reintento(intento, backoff, exc)
         except httpx.TimeoutException as exc:
+            diag = diagnostico_inferencia()
             ultimo_error = OllamaError(
-                f"Timeout al consultar Ollama en {endpoint} "
-                f"(connect={conn_timeout}s, read={read_timeout}s).",
+                "Timeout al consultar Ollama en "
+                f"{endpoint} (connect={conn_timeout}s, read={read_timeout}s, "
+                f"intento={intento}/{max_intentos}, "
+                f"num_thread={diag['num_thread_enviado'] or 'auto'}, "
+                f"cpu_visibles={diag['cpu_visibles']}, "
+                f"cgroup_cpu_max={diag['cgroup_cpu_max'] or 'ausente'}, "
+                f"prompt_chars={len(prompt)}, doc_chars={len(texto)}).",
                 retriable=True,
             )
             if intento >= max_intentos:

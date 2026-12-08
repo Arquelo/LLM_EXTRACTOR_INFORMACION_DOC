@@ -14,6 +14,7 @@ from llm.ollama_client import (
     _truncar_detalle,
     cargar_json,
     consultar_ollama,
+    hilos_para_ollama,
     verificar_ollama,
 )
 
@@ -134,6 +135,35 @@ def test_consultar_ollama_error_de_red() -> None:
         consultar_ollama(
             "p", "t", {}, client=cliente, base_url="http://x", retries=0
         )
+
+
+def test_hilos_en_railway_limita_nucleos_del_host(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("llm.ollama_client.OLLAMA_NUM_THREAD", 0)
+    monkeypatch.setenv("RAILWAY_ENVIRONMENT", "production")
+    monkeypatch.setattr("llm.ollama_client.os.cpu_count", lambda: 32)
+
+    assert hilos_para_ollama() == 4
+
+
+def test_hilos_fuera_de_railway_queda_automatico(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("llm.ollama_client.OLLAMA_NUM_THREAD", 0)
+    monkeypatch.delenv("RAILWAY_ENVIRONMENT", raising=False)
+
+    assert hilos_para_ollama() == 0
+
+
+def test_chat_envia_num_thread_cuando_hay_tope(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("llm.ollama_client.OLLAMA_NUM_THREAD", 4)
+    cliente = MagicMock(spec=httpx.Client)
+    cliente.post.return_value = _respuesta(
+        body={"message": {"content": '{"ok": true}'}}
+    )
+
+    consultar_ollama("p", "t", {}, client=cliente, retries=0)
+
+    opciones = cliente.post.call_args.kwargs["json"]["options"]
+    assert opciones["num_thread"] == 4
+    assert opciones["temperature"] == 0
 
 
 def test_consultar_ollama_timeout() -> None:
