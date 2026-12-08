@@ -25,6 +25,7 @@ from extract import nombre_seguro, procesar_con_reporte, procesar_muestras
 from extraction.report import cargar_reporte
 from extractors import EXTRACTORES
 from llm.ollama_client import diagnostico_inferencia, verificar_ollama
+from llm.warmup import modelo_en_memoria
 from settings.config import (
     API_KEY,
     CORS_ORIGINS,
@@ -103,6 +104,7 @@ def health() -> dict:
         "extractor": EXTRACTOR,
         "ollama": ollama,
         "inferencia": diagnostico_inferencia(),
+        "modelo_en_memoria": modelo_en_memoria(),
     }
 
 

@@ -47,6 +47,8 @@ EXTRACTOR = os.getenv("EXTRACTOR", "constancia_situacion_fiscal")
 # En Railway hay que limitarlos a los vCPU del contenedor; si no, la
 # inferencia se ahoga y las peticiones agotan el timeout.
 OLLAMA_NUM_THREAD = _int("OLLAMA_NUM_THREAD", "0")
+# Tras este tiempo sin peticiones, Ollama descarga el modelo y libera la RAM.
+OLLAMA_KEEP_ALIVE = os.getenv("OLLAMA_KEEP_ALIVE", "30m").strip() or "30m"
 
 # --- Servidor HTTP ---
 # 0.0.0.0 para que el proxy de Railway (y Docker) alcance el proceso.

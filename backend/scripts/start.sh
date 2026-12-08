@@ -16,7 +16,9 @@ export OLLAMA_BASE_URL="${OLLAMA_BASE_URL:-http://127.0.0.1:11434}"
 export OLLAMA_MODELS="${OLLAMA_MODELS:-/data/ollama}"
 export OLLAMA_NUM_PARALLEL="${OLLAMA_NUM_PARALLEL:-1}"
 export OLLAMA_MAX_LOADED_MODELS="${OLLAMA_MAX_LOADED_MODELS:-1}"
-export OLLAMA_KEEP_ALIVE="${OLLAMA_KEEP_ALIVE:-10m}"
+export OLLAMA_KEEP_ALIVE="${OLLAMA_KEEP_ALIVE:-30m}"
+# 1 = antes de cargar el modelo, subir la RAM por pasos (Railway).
+export OLLAMA_WARMUP="${OLLAMA_WARMUP:-1}"
 export OLLAMA_CONTEXT_LENGTH="${OLLAMA_CONTEXT_LENGTH:-4096}"
 export OLLAMA_NO_CLOUD="${OLLAMA_NO_CLOUD:-1}"
 mkdir -p "$OLLAMA_MODELS"
@@ -59,6 +61,7 @@ ollama_pid=$!
       echo "Descargando modelo ${OLLAMA_MODEL:-llama3.2}"
       if ollama pull "${OLLAMA_MODEL:-llama3.2}"; then
         echo "Modelo ${OLLAMA_MODEL:-llama3.2} listo"
+        python -c "from llm.warmup import asegurar_modelo_en_memoria; asegurar_modelo_en_memoria()"
       else
         echo "No se pudo descargar el modelo" >&2
       fi

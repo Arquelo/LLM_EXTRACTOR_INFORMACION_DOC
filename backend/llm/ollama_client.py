@@ -231,6 +231,11 @@ def consultar_ollama(
     endpoint = f"{url_base}/api/chat"
     ultimo_error: OllamaError | None = None
 
+    if client is None:
+        from llm.warmup import asegurar_modelo_en_memoria
+
+        asegurar_modelo_en_memoria()
+
     for intento in range(1, max_intentos + 1):
         try:
             if client is not None:
@@ -247,6 +252,10 @@ def consultar_ollama(
             ultimo_error = exc
             if not exc.retriable or intento >= max_intentos:
                 raise
+            if client is None and "insufficient memory" in str(exc).lower():
+                from llm.warmup import asegurar_modelo_en_memoria
+
+                asegurar_modelo_en_memoria()
             _esperar_reintento(intento, backoff, exc)
         except httpx.TimeoutException as exc:
             diag = diagnostico_inferencia()
